@@ -15,6 +15,7 @@ import {
 import { HttpRequest } from "../request";
 import { Token } from "client-oauth2";
 import { TokenManager } from "./tokenManager";
+import { encodePathSegment } from "../utils/encodePathSegment";
 
 export const PUSH_CHALLENGE_PATH = "/api/user/mfa/challenges";
 
@@ -73,7 +74,7 @@ export class PushNotificationMFA {
     let challenge;
     try {
       challenge = await this.request.fetch(
-        `${PUSH_CHALLENGE_PATH}/${pendingChallenge.id}`,
+        `${PUSH_CHALLENGE_PATH}/${encodePathSegment(pendingChallenge.id)}`,
         HttpMethod.GET,
       );
     } catch (error) {
@@ -95,7 +96,7 @@ export class PushNotificationMFA {
         token: accessToken,
         refresh_token: refreshToken,
       }: MfaResult = await this.request.fetch(
-        `${PUSH_CHALLENGE_PATH}/${challenge.id}/token`,
+        `${PUSH_CHALLENGE_PATH}/${encodePathSegment(challenge.id)}/token`,
         HttpMethod.POST,
       );
 

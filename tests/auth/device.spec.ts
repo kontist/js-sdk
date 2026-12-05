@@ -2,6 +2,7 @@ import { expect } from "chai";
 import * as sinon from "sinon";
 
 import { Client } from "../../lib";
+import { KontistSDKError } from "../../lib/errors";
 import { createClient } from "../helpers";
 
 describe("Auth: DeviceBinding", () => {
@@ -176,6 +177,91 @@ describe("Auth: DeviceBinding", () => {
           client.auth.tokenManager.token &&
             client.auth.tokenManager.token.refreshToken,
         ).to.equal(verifyDeviceChallengeResponseWithRefreshToken.refresh_token);
+      });
+    });
+  });
+  describe("path segment encoding", () => {
+    it("should keep a crafted deviceId inside the verify path", async () => {
+      const client = createClient();
+      const requestStub = sinon
+        .stub((client.auth.device as any).request, "fetch")
+        .resolves();
+
+      await client.auth.device.verifyDevice("../../graphql?", {
+        challengeId: "id",
+        signature: "sig",
+      });
+
+      const path = requestStub.getCall(0).args[0];
+      expect(path).to.equal(
+        "/api/user/devices/..%2F..%2Fgraphql%3F/verify",
+      );
+      expect(new URL(path, "http://localhost").pathname).to.equal(path);
+
+      requestStub.restore();
+    });
+
+    it("should encode deviceId and challengeId in challenge paths", async () => {
+      const client = createClient();
+      const requestStub = sinon
+        .stub((client.auth.device as any).request, "fetch")
+        .resolves({ token: "t" });
+
+      await client.auth.device.createDeviceChallenge("a/b#c");
+      await client.auth.device.verifyDeviceChallenge("a/b", "../x?y", {
+        signature: "sig",
+      });
+
+      expect(requestStub.getCall(0).args[0]).to.equal(
+        "/api/user/devices/a%2Fb%23c/challenges",
+      );
+      expect(requestStub.getCall(1).args[0]).to.equal(
+        "/api/user/devices/a%2Fb/challenges/..%2Fx%3Fy/verify",
+      );
+
+      requestStub.restore();
+    });
+
+    it("should return a rejected promise instead of throwing synchronously", async () => {
+      const client = createClient();
+
+      const results = await Promise.all([
+        client.auth.device.verifyDevice("..", {
+          challengeId: "id",
+          signature: "sig",
+        }).then(() => null, (e) => e),
+        client.auth.device.createDeviceChallenge("..").then(() => null, (e) => e),
+        client.auth.device
+          .verifyDeviceChallenge("id", "..", { signature: "sig" })
+          .then(() => null, (e) => e),
+      ]);
+
+      results.forEach((error) =>
+        expect(error).to.be.an.instanceOf(KontistSDKError),
+      );
+    });
+
+    ["", ".", ".."].forEach((deviceId) => {
+      it(`should reject deviceId ${JSON.stringify(deviceId)}`, async () => {
+        const client = createClient();
+        const requestStub = sinon
+          .stub((client.auth.device as any).request, "fetch")
+          .resolves();
+
+        let error;
+        try {
+          await client.auth.device.verifyDevice(deviceId, {
+            challengeId: "id",
+            signature: "sig",
+          });
+        } catch (e) {
+          error = e;
+        }
+
+        expect(error).to.be.an.instanceOf(KontistSDKError);
+        expect(requestStub.callCount).to.equal(0);
+
+        requestStub.restore();
       });
     });
   });

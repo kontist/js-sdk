@@ -10,17 +10,21 @@ import {
   VerifyDeviceChallengeParams,
   VerifyDeviceParams,
 } from "../types";
+import { encodePathSegment } from "../utils/encodePathSegment";
 import { TokenManager } from "./tokenManager";
 
 export const CREATE_DEVICE_PATH = "/api/user/devices";
 export const VERIFY_DEVICE_PATH = (deviceId: string) =>
-  `/api/user/devices/${deviceId}/verify`;
+  `/api/user/devices/${encodePathSegment(deviceId)}/verify`;
 export const CREATE_DEVICE_CHALLENGE_PATH = (deviceId: string) =>
-  `/api/user/devices/${deviceId}/challenges`;
+  `/api/user/devices/${encodePathSegment(deviceId)}/challenges`;
 export const VERIFY_DEVICE_CHALLENGE_PATH = (
   deviceId: string,
   challengeId: string,
-) => `/api/user/devices/${deviceId}/challenges/${challengeId}/verify`;
+) =>
+  `/api/user/devices/${encodePathSegment(
+    deviceId,
+  )}/challenges/${encodePathSegment(challengeId)}/verify`;
 
 export class DeviceBinding {
   private tokenManager: TokenManager;
@@ -48,7 +52,7 @@ export class DeviceBinding {
   /**
    * Verify the device by providing signed OTP received via SMS
    */
-  public verifyDevice = (
+  public verifyDevice = async (
     deviceId: string,
     params: VerifyDeviceParams,
   ): Promise<void> => {
@@ -62,7 +66,7 @@ export class DeviceBinding {
   /**
    * Create a device challenge and return string to sign by private key
    */
-  public createDeviceChallenge = (
+  public createDeviceChallenge = async (
     deviceId: string,
   ): Promise<DeviceChallenge> => {
     return this.request.fetch(
