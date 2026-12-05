@@ -11,7 +11,12 @@ cmd = cmd.replace(/[^a-z\-]/gi, '');
 if (fs.existsSync(`${__dirname}/${cmd}.js`)) {
     require('dotenv').config();
     require(`${__dirname}/${cmd}`).exec(args)
-        .catch(e => console.error(e));
+        .catch(e => {
+            const status = e && (e.status || (e.response && e.response.status));
+            const message = (e && e.message) || "Unknown error";
+            console.error(status ? `Error (${status}): ${message}` : `Error: ${message}`);
+            process.exit(1);
+        });
 } else {
     console.error(`Unknown command: '${cmd}'`);
     process.exit(127);
