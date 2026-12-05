@@ -27,6 +27,7 @@ module.exports = {
     fallback: {
       // SEE: https://github.com/mulesoft-labs/js-client-oauth2/issues/190
       querystring: require.resolve("querystring-es3"),
+      crypto: false,
     },
   },
   optimization: {
