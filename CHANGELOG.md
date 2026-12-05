@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Security
+- `tokenManager.createAuthorizationRequest()` returns `{ uri, state }` with a cryptographically random `state` per login (unless one is passed or the client uses `verifier` + `state`)
+- `tokenManager.fetchToken(callbackUri, { state })` now always verifies `state` and rejects the callback when it is missing or does not match. **Breaking:** clients using `clientSecret` must pass the `state` stored for the user's session; the client-level `state` option is only used together with `verifier`
+- Silent token renewal (`refresh()` with `verifier`) uses a fresh `state` per renewal, verifies the `state` returned by the server, only accepts messages from its own iframe, and URL-encodes the authorization code
 ## [0.50.4] - 2023-09-20
 ## Revert remove
 - Put back `title, description, button, featuresToggleLabel, featureGroups` from the `subscriptionPlans` query, for backward compatibility

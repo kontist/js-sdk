@@ -52,6 +52,21 @@ export type GetAuthUriOpts = {
   query?: {
     [key: string]: string | string[];
   };
+  state?: string;
+};
+
+export type AuthorizationRequest = {
+  uri: string;
+  state: string;
+};
+
+export type FetchTokenOpts = {
+  state?: string;
+};
+
+export type SilentAuthorizationResponse = {
+  code?: string;
+  state?: string;
 };
 
 export type CreateDeviceParams = {

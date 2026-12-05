@@ -16,35 +16,40 @@ You will need a valid client id and setup your redirect uri for authentication. 
 
 ```typescript
 import express from "express";
+import session from "express-session";
 import { Client } from "kontist";
 
 const CALLBACK_PATH = "/auth/callback";
 const REDIRECT_URI = <YOUR_BASE_URL> + CALLBACK_PATH;
 const clientSecret = <YOUR_CLIENT_SECRET>;
-const state = (Math.random() + "").substring(2);
 const app = express();
+app.use(session({ secret: <YOUR_SESSION_SECRET>, resave: false, saveUninitialized: false }));
 
 // create a client
 const client = new Client({
   clientId: "YOUR_CLIENT_ID",
   redirectUri: REDIRECT_URI,
   scopes: ["transactions"],
-  clientSecret,
-  state
+  clientSecret
 });
 
 // redirect not authenticated user to Kontist form
 app.get("/auth", async (req, res) => {
-  const uri = await client.auth.tokenManager.getAuthUri();
+  // a fresh, cryptographically random state is generated for every login
+  const { uri, state } = await client.auth.tokenManager.createAuthorizationRequest();
+  req.session.oauthState = state;
   res.redirect(uri);
 });
 
 // get user token data
 app.get(CALLBACK_PATH, async (req, res) => {
   const callbackUrl = req.originalUrl;
+  const state = req.session.oauthState;
+  delete req.session.oauthState;
 
   try {
-    const token = await client.auth.tokenManager.fetchToken(callbackUrl);
+    // rejects when the callback state does not match the state of this user's session
+    const token = await client.auth.tokenManager.fetchToken(callbackUrl, { state });
     /* got access token, login successful */
     res.send("Successful, your token is " + token.accessToken);
   } catch (e) {
@@ -75,8 +80,7 @@ const token = await client.auth.tokenManager.refresh(20000);
 
 ```typescript
 const client = new Client({
-  scopes: ["transactions"],
-  state
+  scopes: ["transactions"]
 });
 ```
 
@@ -87,14 +91,18 @@ const client = new Client({
   <body>
     <script src="https://cdn.kontist.com/sdk.min.js"></script>
     <script>
-      // persist a random value
+      // persist cryptographically random values for this browser session
+      function randomString() {
+        const bytes = crypto.getRandomValues(new Uint8Array(32));
+        return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+      }
       sessionStorage.setItem(
         "state",
-        sessionStorage.getItem("state") || (Math.random() + "").substring(2)
+        sessionStorage.getItem("state") || randomString()
       );
       sessionStorage.setItem(
         "verifier",
-        sessionStorage.getItem("verifier") || (Math.random() + "").substring(2)
+        sessionStorage.getItem("verifier") || randomString()
       );
 
       // initialize Kontist client

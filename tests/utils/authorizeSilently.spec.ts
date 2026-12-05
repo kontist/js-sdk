@@ -19,6 +19,17 @@ describe("authorizeSilently", () => {
     });
   };
 
+  const postFromIframe = (data: any, source?: any) => {
+    const iframe = document.querySelector("iframe") as HTMLIFrameElement;
+    window.dispatchEvent(
+      new (window as any).MessageEvent("message", {
+        data,
+        origin: "",
+        source: source === undefined ? iframe.contentWindow : source,
+      }),
+    );
+  };
+
   before(() => {
     const jsdom = new JSDOM("<html><body></body></html>");
     (global as any).window = jsdom.window;
@@ -30,20 +41,21 @@ describe("authorizeSilently", () => {
   describe("when receiving a message with an authorization code in the response", () => {
     let result: any;
     const code = "some-random-code";
+    const state = "some-state";
 
     before(async () => {
       addEventListenerSpy.resetHistory();
       removeEventListenerSpy.resetHistory();
 
       setTimeout(() => {
-        window.postMessage({ response: { code } }, "*");
+        postFromIframe({ response: { code, state } });
       }, 100);
 
       result = await authorizeSilently("http://some.url", "", 10000);
     });
 
-    it("should return the authorization code", () => {
-      expect(result).to.equal(code);
+    it("should return the authorization code and state", () => {
+      expect(result).to.deep.equal({ code, state });
     });
 
     assertListeners();
@@ -58,7 +70,7 @@ describe("authorizeSilently", () => {
       removeEventListenerSpy.resetHistory();
 
       setTimeout(() => {
-        window.postMessage({ error: expectedError }, "*");
+        postFromIframe({ error: expectedError });
       }, 100);
 
       try {
@@ -83,7 +95,7 @@ describe("authorizeSilently", () => {
       removeEventListenerSpy.resetHistory();
 
       setTimeout(() => {
-        window.postMessage({ invalid: "response" }, "*");
+        postFromIframe({ invalid: "response" });
       }, 100);
 
       try {
@@ -109,7 +121,7 @@ describe("authorizeSilently", () => {
       removeEventListenerSpy.resetHistory();
 
       setTimeout(() => {
-        window.postMessage(null, "*");
+        postFromIframe(null);
       }, 100);
 
       try {
@@ -135,7 +147,7 @@ describe("authorizeSilently", () => {
       removeEventListenerSpy.resetHistory();
 
       setTimeout(() => {
-        window.postMessage({ response: { code: "some-random-code" } }, "*");
+        postFromIframe({ response: { code: "some-random-code" } });
       }, 100);
 
       try {
@@ -154,6 +166,32 @@ describe("authorizeSilently", () => {
       expect(error.message).to.equal(
         "Server did not respond with authorization code, aborting.",
       );
+    });
+
+    assertListeners();
+  });
+
+  describe("when the message does not come from the authorization iframe", () => {
+    let result: any;
+    const code = "some-random-code";
+
+    before(async () => {
+      addEventListenerSpy.resetHistory();
+      removeEventListenerSpy.resetHistory();
+
+      setTimeout(() => {
+        postFromIframe({ response: { code: "attacker-code", state: "x" } }, window);
+        postFromIframe({ response: { code: "attacker-code", state: "x" } }, null);
+      }, 50);
+      setTimeout(() => {
+        postFromIframe({ response: { code, state: "some-state" } });
+      }, 150);
+
+      result = await authorizeSilently("http://some.url", "", 10000);
+    });
+
+    it("should ignore it and keep waiting for the iframe response", () => {
+      expect(result).to.deep.equal({ code, state: "some-state" });
     });
 
     assertListeners();

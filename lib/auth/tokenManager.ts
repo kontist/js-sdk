@@ -1,13 +1,31 @@
 import * as ClientOAuth2 from "client-oauth2";
 
-import { GetAuthUriOpts, TokenManagerOpts } from "../types";
-import { RenewTokenError, UserUnauthorizedError } from "../errors";
+import {
+  AuthorizationRequest,
+  FetchTokenOpts,
+  GetAuthUriOpts,
+  TokenManagerOpts,
+} from "../types";
+import {
+  KontistSDKError,
+  RenewTokenError,
+  UserUnauthorizedError,
+} from "../errors";
 
 import { btoa } from "abab";
 import { sha256 } from "js-sha256";
 import { utils } from "../utils";
 
 const DEFAULT_TOKEN_REFRESH_TIMEOUT = 10000;
+
+const getQueryParam = (uri: string, name: string): string | null => {
+  const queryStart = uri.indexOf("?");
+  if (queryStart === -1) {
+    return null;
+  }
+  const query = uri.slice(queryStart + 1).split("#")[0];
+  return new URLSearchParams(query).get(name);
+};
 
 export class TokenManager {
 
@@ -39,13 +57,39 @@ export class TokenManager {
 
   /**
    * Build a uri to which the user must be redirected for login.
+   * Use `createAuthorizationRequest` to also get the `state` that must be
+   * verified on callback.
    */
   public getAuthUri = async (opts: GetAuthUriOpts = {}): Promise<string> => {
+    const { uri } = await this.createAuthorizationRequest(opts);
+    return uri;
+  }
+
+  /**
+   * Build a login uri together with the `state` bound to it.
+   * The returned `state` must be stored in the user's session and passed to
+   * `fetchToken` on callback.
+   *
+   * @param opts  optional query parameters and `state`; unless given (or set
+   *              together with `verifier` on the client), a cryptographically
+   *              random `state` is generated for every call
+   */
+  public createAuthorizationRequest = async (
+    opts: GetAuthUriOpts = {},
+  ): Promise<AuthorizationRequest> => {
     const query: {
       [key: string]: string | string[];
     } = {
       ...(opts.query || {}),
     };
+    const queryState = typeof query.state === "string" ? query.state : undefined;
+    delete query.state;
+
+    const state =
+      opts.state ||
+      queryState ||
+      (this.verifier ? this.state : undefined) ||
+      utils.generateState();
 
     if (this.verifier) {
       // Implemented according to https://tools.ietf.org/html/rfc7636#appendix-A
@@ -60,23 +104,46 @@ export class TokenManager {
       query.code_challenge_method = "S256";
     }
 
-    return this.oauth2Client.code.getUri({ query });
+    const uri = this.oauth2Client.code.getUri({ query, state });
+
+    return { uri, state };
   }
 
   /**
    * This method must be called during the callback via `redirectUri`.
    *
    * @param callbackUri  `redirectUri` containing OAuth2 data after user authentication
+   * @param opts         `state` returned by `createAuthorizationRequest` for this user.
+   *                     Required unless the client was created with `verifier` and `state`.
    * @returns            token object which might contain token(s), scope(s), token type and expiration time
+   * @throws             when no expected `state` is available or it does not match the callback
    */
   public fetchToken = async (
     callbackUri: string,
+    opts: FetchTokenOpts = {},
   ): Promise<ClientOAuth2.Token> => {
+    const expectedState = opts.state || (this.verifier ? this.state : undefined);
+
+    if (!expectedState) {
+      throw new KontistSDKError({
+        message:
+          "Missing 'state': pass the state returned by 'createAuthorizationRequest' to 'fetchToken'.",
+      });
+    }
+
+    const callbackState = getQueryParam(callbackUri, "state");
+    if (callbackState !== expectedState) {
+      throw new KontistSDKError({
+        message: "Invalid 'state' in callback uri.",
+      });
+    }
+
     const options: {
+      state: string;
       body?: {
         code_verifier: string;
       };
-    } = {};
+    } = { state: expectedState };
 
     if (this.verifier) {
       options.body = {
@@ -219,19 +286,31 @@ export class TokenManager {
       });
     }
 
-    const iframeUri = await this.getAuthUri({
+    const { uri: iframeUri, state } = await this.createAuthorizationRequest({
       query: {
         prompt: "none",
         response_mode: "web_message",
       },
+      state: utils.generateState(),
     });
 
     try {
-      const code = await utils.authorizeSilently(iframeUri, this.baseUrl, timeout);
+      const response = await utils.authorizeSilently(
+        iframeUri,
+        this.baseUrl,
+        timeout,
+      );
+      if (!response.code || response.state !== state) {
+        throw new RenewTokenError({
+          message: "Invalid state received from server",
+        });
+      }
       const fetchTokenUri = `${
         document.location.origin
-      }?code=${code}&state=${encodeURIComponent(this.state || "")}`;
-      const token = await this.fetchToken(fetchTokenUri);
+      }?code=${encodeURIComponent(response.code)}&state=${encodeURIComponent(
+        state,
+      )}`;
+      const token = await this.fetchToken(fetchTokenUri, { state });
 
       return token;
     } catch (error) {

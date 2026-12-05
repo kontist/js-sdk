@@ -78,13 +78,14 @@ describe("Auth", () => {
       const spyOnShowDeprecationWarning = sandbox.spy(client.auth as any, "showDeprecationWarning");
       const spyOnFetchToken = sandbox.stub(client.auth.tokenManager, "fetchToken");
       const callbackUri = "http://example.com";
+      const opts = { state: "some-state" };
 
       // act
-      client.auth.fetchToken(callbackUri);
+      client.auth.fetchToken(callbackUri, opts);
 
       // assert
       sinon.assert.calledWith(spyOnShowDeprecationWarning, "fetchToken");
-      sinon.assert.calledWith(spyOnFetchToken, callbackUri);
+      sinon.assert.calledWith(spyOnFetchToken, callbackUri, opts);
     });
   });
 

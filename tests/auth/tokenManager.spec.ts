@@ -1,6 +1,7 @@
 import * as sinon from "sinon";
 
 import { Client, Constants } from "../../lib";
+import { KontistSDKError, RenewTokenError } from "../../lib/errors";
 import { clientId, createClient, redirectUri } from "../helpers";
 
 import { expect } from "chai";
@@ -26,7 +27,7 @@ describe("Auth: TokenManager", () => {
         "https://localhost:3000/auth/callback"
       );
       expect(searchParams.get("response_type")).to.equal("code");
-      expect(searchParams.get("state")).to.equal("25843739712322056");
+      expect(searchParams.get("state")).to.match(/^[A-Za-z0-9_-]{43}$/);
       expect(searchParams.get("scope")).to.equal("transactions");
       expect(searchParams.get("code_challenge")).to.equal(null);
       expect(searchParams.get("code_challenge_method")).to.equal(null);
@@ -52,6 +53,50 @@ describe("Auth: TokenManager", () => {
       expect(searchParams.get("code_challenge_method")).to.equal(
         codeChallengeMethod
       );
+    });
+  });
+
+  describe("#createAuthorizationRequest", () => {
+    it("should generate a fresh random state per call for clientSecret clients", async () => {
+      const client = createClient({ clientSecret });
+      const first = await client.auth.tokenManager.createAuthorizationRequest();
+      const second = await client.auth.tokenManager.createAuthorizationRequest();
+
+      expect(first.state).to.match(/^[A-Za-z0-9_-]{43}$/);
+      expect(first.state).to.not.equal(second.state);
+      expect(first.state).to.not.equal("25843739712322056");
+      expect(new URL(first.uri).searchParams.get("state")).to.equal(first.state);
+    });
+
+    it("should use the provided state", async () => {
+      const client = createClient({ clientSecret });
+      const { uri, state } = await client.auth.tokenManager.createAuthorizationRequest({
+        state: "per-session-state",
+      });
+
+      expect(state).to.equal("per-session-state");
+      expect(new URL(uri).searchParams.get("state")).to.equal("per-session-state");
+    });
+
+    it("should return the state that ends up in the uri when query.state is set", async () => {
+      const client = createClient({ clientSecret });
+      const { uri, state } = await client.auth.tokenManager.createAuthorizationRequest({
+        query: { state: "query-state" },
+      });
+
+      expect(state).to.equal("query-state");
+      expect(new URL(uri).searchParams.getAll("state")).to.deep.equal(["query-state"]);
+    });
+
+    it("should prefer opts.state over query.state", async () => {
+      const client = createClient({ clientSecret });
+      const { uri, state } = await client.auth.tokenManager.createAuthorizationRequest({
+        query: { state: "query-state" },
+        state: "explicit-state",
+      });
+
+      expect(state).to.equal("explicit-state");
+      expect(new URL(uri).searchParams.getAll("state")).to.deep.equal(["explicit-state"]);
     });
   });
 
@@ -84,6 +129,7 @@ describe("Auth: TokenManager", () => {
         const [url, opts] = stub.getCall(0).args;
         expect(url).to.equal(callbackUrl);
         expect(opts).to.deep.equal({
+          state: "25843739712322056",
           body: {
             code_verifier: verifier,
           },
@@ -98,18 +144,81 @@ describe("Auth: TokenManager", () => {
     describe("for client secret", () => {
       beforeEach(async () => {
         const client = createClient({ clientSecret, oauthClient });
-        tokenData = await client.auth.tokenManager.fetchToken(callbackUrl);
+        tokenData = await client.auth.tokenManager.fetchToken(callbackUrl, {
+          state: "25843739712322056",
+        });
       });
 
-      it("should call oauthClient.code.getToken() with an empty object", () => {
+      it("should call oauthClient.code.getToken() with the expected state", () => {
         const stub = oauthClient.code.getToken as sinon.SinonStub;
         const [url, opts] = stub.getCall(0).args;
         expect(url).to.equal(callbackUrl);
-        expect(opts).to.deep.equal({});
+        expect(opts).to.deep.equal({ state: "25843739712322056" });
       });
 
       it("should return token data", () => {
         expect(tokenData.data).to.deep.equal(tokenResponseData);
+      });
+    });
+
+    describe("state verification", () => {
+      const assertRejected = async (
+        promise: Promise<unknown>,
+        message: string,
+      ) => {
+        let error: any;
+        try {
+          await promise;
+        } catch (err) {
+          error = err;
+        }
+        expect(error).to.be.an.instanceof(KontistSDKError);
+        expect(error.message).to.equal(message);
+        expect((oauthClient.code.getToken as sinon.SinonStub).callCount).to.equal(0);
+      };
+
+      it("should reject a clientSecret callback when no state is passed", async () => {
+        const client = createClient({ clientSecret, oauthClient });
+        await assertRejected(
+          client.auth.tokenManager.fetchToken(callbackUrl),
+          "Missing 'state': pass the state returned by 'createAuthorizationRequest' to 'fetchToken'.",
+        );
+      });
+
+      it("should reject a callback when no state was set at all", async () => {
+        const client = createClient({ clientSecret, oauthClient, state: undefined });
+        await assertRejected(
+          client.auth.tokenManager.fetchToken(callbackUrl),
+          "Missing 'state': pass the state returned by 'createAuthorizationRequest' to 'fetchToken'.",
+        );
+      });
+
+      it("should reject a callback with a state from another session", async () => {
+        const client = createClient({ clientSecret, oauthClient });
+        await assertRejected(
+          client.auth.tokenManager.fetchToken(callbackUrl, {
+            state: "victim-session-state",
+          }),
+          "Invalid 'state' in callback uri.",
+        );
+      });
+
+      it("should reject a verifier callback with a different state", async () => {
+        const client = createClient({ verifier, oauthClient, state: "other-state" });
+        await assertRejected(
+          client.auth.tokenManager.fetchToken(callbackUrl),
+          "Invalid 'state' in callback uri.",
+        );
+      });
+
+      it("should reject a callback without state", async () => {
+        const client = createClient({ clientSecret, oauthClient });
+        await assertRejected(
+          client.auth.tokenManager.fetchToken(`${redirectUri}?code=abc`, {
+            state: "25843739712322056",
+          }),
+          "Invalid 'state' in callback uri.",
+        );
       });
     });
   });
@@ -181,9 +290,13 @@ describe("Auth: TokenManager", () => {
         };
       });
 
+      const getStateFromUri = (uri: string) =>
+        new URL(uri).searchParams.get("state");
+
       it("should request a silent authorization and fetch a new token", async () => {
         const dummyToken = "dummy-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9";
         const state = "some?state&with#uri=components";
+        const returnedCode = "a&state=x#";
         const client = createClient({
           verifier,
           state,
@@ -202,14 +315,12 @@ describe("Auth: TokenManager", () => {
 
         const silentAuthorizationStub = sinon
           .stub(utils, "authorizeSilently")
-          .resolves(code);
+          .callsFake(async (uri: string) => ({
+            code: returnedCode,
+            state: getStateFromUri(uri)!,
+          }));
 
         const token = await client.auth.tokenManager.refresh(customTimeout);
-
-        expect(fetchTokenStub.callCount).to.equal(1);
-        expect(fetchTokenStub.getCall(0).args[0]).to.equal(
-          `${origin}?code=${code}&state=${encodeURIComponent(state)}`,
-        );
 
         expect(silentAuthorizationStub.callCount).to.equal(1);
         const [firstArg, secondArg, thirdArg] = silentAuthorizationStub.getCall(
@@ -220,7 +331,41 @@ describe("Auth: TokenManager", () => {
         expect(secondArg).to.equal(Constants.KONTIST_API_BASE_URL);
         expect(thirdArg).to.equal(customTimeout);
 
+        const renewalState = getStateFromUri(firstArg)!;
+        expect(renewalState).to.match(/^[A-Za-z0-9_-]{43}$/);
+        expect(renewalState).to.not.equal(state);
+
+        expect(fetchTokenStub.callCount).to.equal(1);
+        const [fetchTokenUri, fetchTokenOpts] = fetchTokenStub.getCall(0).args;
+        expect(fetchTokenUri).to.equal(
+          `${origin}?code=${encodeURIComponent(returnedCode)}&state=${renewalState}`,
+        );
+        expect(new URL(fetchTokenUri).searchParams.get("code")).to.equal(returnedCode);
+        expect(fetchTokenOpts).to.deep.equal({ state: renewalState });
+
         expect(token.accessToken).to.equal(dummyToken);
+
+        fetchTokenStub.restore();
+        silentAuthorizationStub.restore();
+      });
+
+      it("should reject when the server returns a different state", async () => {
+        const client = createClient({ verifier });
+        const fetchTokenStub = sinon.stub(client.auth.tokenManager, "fetchToken");
+        const silentAuthorizationStub = sinon
+          .stub(utils, "authorizeSilently")
+          .resolves({ code, state: "25843739712322056" });
+
+        let error: any;
+        try {
+          await client.auth.tokenManager.refresh();
+        } catch (err) {
+          error = err;
+        }
+
+        expect(error).to.be.an.instanceof(RenewTokenError);
+        expect(error.message).to.equal("Invalid state received from server");
+        expect(fetchTokenStub.callCount).to.equal(0);
 
         fetchTokenStub.restore();
         silentAuthorizationStub.restore();

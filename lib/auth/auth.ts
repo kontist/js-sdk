@@ -6,7 +6,7 @@ import { PushNotificationMFA } from "./push";
 import { TokenManager } from "./tokenManager";
 
 import { KontistSDKError } from "../errors";
-import { ClientOpts, GetAuthUriOpts } from "../types";
+import { ClientOpts, FetchTokenOpts, GetAuthUriOpts } from "../types";
 
 export class Auth {
 
@@ -100,13 +100,15 @@ export class Auth {
    * This method must be called during the callback via `redirectUri`.
    *
    * @param callbackUri  `redirectUri` containing OAuth2 data after user authentication
+   * @param opts         `state` returned by `createAuthorizationRequest` for this user
    * @returns            token object which might contain token(s), scope(s), token type and expiration time
    */
   public fetchToken = async (
     callbackUri: string,
+    opts?: FetchTokenOpts,
   ): Promise<ClientOAuth2.Token> => {
     this.showDeprecationWarning("fetchToken");
-    return this.tokenManager.fetchToken(callbackUri);
+    return this.tokenManager.fetchToken(callbackUri, opts);
   }
 
   /**
