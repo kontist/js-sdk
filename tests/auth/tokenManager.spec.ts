@@ -5,6 +5,7 @@ import { clientId, createClient, redirectUri } from "../helpers";
 
 import { expect } from "chai";
 import { utils } from "../../lib/utils";
+import { RenewTokenError, UserUnauthorizedError } from "../../lib/errors";
 
 import ClientOAuth2 = require("client-oauth2");
 
@@ -263,6 +264,84 @@ describe("Auth: TokenManager", () => {
         await client.auth.tokenManager.refresh();
 
         expect(clientOAuth2TokenRefreshStub.callCount).to.equal(1);
+
+        clientOAuth2TokenRefreshStub.restore();
+      });
+
+      it("should reject with UserUnauthorizedError when no token is set", async () => {
+        const client = createClient({ clientSecret });
+
+        let error: any;
+        try {
+          await client.auth.tokenManager.refresh();
+        } catch (err) {
+          error = err;
+        }
+
+        expect(error).to.be.instanceOf(UserUnauthorizedError);
+      });
+
+      it("should reject with RenewTokenError when refresh fails", async () => {
+        const client = createClient({ clientSecret });
+        client.auth.tokenManager.setToken("access-token", "refresh-token");
+
+        const clientOAuth2TokenRefreshStub = sinon
+          .stub(ClientOAuth2.Token.prototype, "refresh")
+          .rejects(new Error("refresh failed"));
+
+        let error: any;
+        try {
+          await client.auth.tokenManager.refresh();
+        } catch (err) {
+          error = err;
+        }
+
+        expect(error).to.be.instanceOf(RenewTokenError);
+        expect(error.message).to.equal("refresh failed");
+
+        clientOAuth2TokenRefreshStub.restore();
+      });
+
+      it("should reject with RenewTokenError when refresh throws synchronously", async () => {
+        const client = createClient({ clientSecret });
+        client.auth.tokenManager.setToken("access-token", "refresh-token");
+
+        const clientOAuth2TokenRefreshStub = sinon
+          .stub(ClientOAuth2.Token.prototype, "refresh")
+          .throws(new Error("transport failed"));
+
+        let error: any;
+        try {
+          await client.auth.tokenManager.refresh();
+        } catch (err) {
+          error = err;
+        }
+
+        expect(error).to.be.instanceOf(RenewTokenError);
+        expect(error.message).to.equal("transport failed");
+
+        clientOAuth2TokenRefreshStub.restore();
+      });
+
+      it("should reject with RenewTokenError when refresh times out", async () => {
+        const client = createClient({ clientSecret });
+        client.auth.tokenManager.setToken("access-token", "refresh-token");
+
+        const clientOAuth2TokenRefreshStub = sinon
+          .stub(ClientOAuth2.Token.prototype, "refresh")
+          .returns(new Promise(() => undefined) as any);
+
+        let error: any;
+        try {
+          await client.auth.tokenManager.refresh(1);
+        } catch (err) {
+          error = err;
+        }
+
+        expect(error).to.be.instanceOf(RenewTokenError);
+        expect(error.message).to.equal(
+          "Server did not respond with a new auth token, aborting.",
+        );
 
         clientOAuth2TokenRefreshStub.restore();
       });

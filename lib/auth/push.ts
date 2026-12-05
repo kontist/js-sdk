@@ -91,14 +91,17 @@ export class PushNotificationMFA {
     } else if (wasDenied) {
       return reject(new ChallengeDeniedError());
     } else if (wasVerified) {
-      const {
-        token: accessToken,
-        refresh_token: refreshToken,
-      }: MfaResult = await this.request.fetch(
-        `${PUSH_CHALLENGE_PATH}/${challenge.id}/token`,
-        HttpMethod.POST,
-      );
+      let mfaResult: MfaResult;
+      try {
+        mfaResult = await this.request.fetch(
+          `${PUSH_CHALLENGE_PATH}/${challenge.id}/token`,
+          HttpMethod.POST,
+        );
+      } catch (error) {
+        return reject(error as Error);
+      }
 
+      const { token: accessToken, refresh_token: refreshToken } = mfaResult;
       const token = this.tokenManager.setToken(accessToken, refreshToken);
       return resolve(token);
     }
