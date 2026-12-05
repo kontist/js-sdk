@@ -1,6 +1,6 @@
 import * as ClientOAuth2 from "client-oauth2";
 
-import { GetAuthUriOpts, TokenManagerOpts } from "../types";
+import { GetAuthUriOpts, TimeoutID, TokenManagerOpts } from "../types";
 import { RenewTokenError, UserUnauthorizedError } from "../errors";
 
 import { btoa } from "abab";
@@ -173,35 +173,38 @@ export class TokenManager {
   private renewWithRefreshToken = async (
     timeout: number,
   ): Promise<ClientOAuth2.Token> => {
-    return new Promise(async (resolve, reject) => {
-      if (!this.token) {
-        throw new UserUnauthorizedError();
-      }
+    if (!this.token) {
+      throw new UserUnauthorizedError();
+    }
 
-      const timeoutId = setTimeout(() => {
+    const refreshPromise = this.token.refresh().then(
+      (token) => {
+        this._token = token;
+        return token;
+      },
+      (error) => {
+        throw new RenewTokenError({
+          message: (error as Error).message,
+        });
+      },
+    );
+
+    let timeoutId: TimeoutID | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
         reject(
           new RenewTokenError({
             message: "Server did not respond with a new auth token, aborting.",
           }),
         );
       }, timeout);
-
-      let token;
-      try {
-        token = await this.token.refresh();
-      } catch (error) {
-        return reject(
-          new RenewTokenError({
-            message: (error as Error).message,
-          }),
-        );
-      }
-
-      clearTimeout(timeoutId);
-
-      this._token = token;
-      return resolve(token);
     });
+
+    try {
+      return await Promise.race([refreshPromise, timeoutPromise]);
+    } finally {
+      clearTimeout(timeoutId as TimeoutID);
+    }
   }
 
   /**

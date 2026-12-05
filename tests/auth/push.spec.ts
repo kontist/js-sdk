@@ -105,6 +105,32 @@ describe("Auth: PushNotificationMFA", () => {
       });
     });
 
+    describe("when challenge is verified but the token request fails", () => {
+      it("should reject with the token request error", async () => {
+        const { requestStub, client } = setup({
+          status: PushChallengeStatus.VERIFIED,
+        });
+        requestStub
+          .withArgs(
+            `${PUSH_CHALLENGE_PATH}/35f31e77-467a-472a-837b-c34ad3c8a9b4/token`,
+            HttpMethod.POST,
+          )
+          .rejects(new Error("token request failed"));
+
+        let error: any;
+        try {
+          await client.auth.push.getConfirmedToken();
+        } catch (err) {
+          error = err;
+        }
+
+        expect(requestStub.callCount).to.equal(4);
+        expect(error.message).to.equal("token request failed");
+
+        requestStub.restore();
+      });
+    });
+
     describe("when challenge is denied", () => {
       it("should throw a `Challenge denied` error", async () => {
         const { requestStub, client } = setup({
