@@ -77,15 +77,19 @@ export class TokenManager {
   public createAuthorizationRequest = async (
     opts: GetAuthUriOpts = {},
   ): Promise<AuthorizationRequest> => {
-    const state =
-      opts.state ||
-      (this.verifier ? this.state : undefined) ||
-      utils.generateState();
     const query: {
       [key: string]: string | string[];
     } = {
       ...(opts.query || {}),
     };
+    const queryState = typeof query.state === "string" ? query.state : undefined;
+    delete query.state;
+
+    const state =
+      opts.state ||
+      queryState ||
+      (this.verifier ? this.state : undefined) ||
+      utils.generateState();
 
     if (this.verifier) {
       // Implemented according to https://tools.ietf.org/html/rfc7636#appendix-A

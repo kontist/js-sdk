@@ -77,6 +77,27 @@ describe("Auth: TokenManager", () => {
       expect(state).to.equal("per-session-state");
       expect(new URL(uri).searchParams.get("state")).to.equal("per-session-state");
     });
+
+    it("should return the state that ends up in the uri when query.state is set", async () => {
+      const client = createClient({ clientSecret });
+      const { uri, state } = await client.auth.tokenManager.createAuthorizationRequest({
+        query: { state: "query-state" },
+      });
+
+      expect(state).to.equal("query-state");
+      expect(new URL(uri).searchParams.getAll("state")).to.deep.equal(["query-state"]);
+    });
+
+    it("should prefer opts.state over query.state", async () => {
+      const client = createClient({ clientSecret });
+      const { uri, state } = await client.auth.tokenManager.createAuthorizationRequest({
+        query: { state: "query-state" },
+        state: "explicit-state",
+      });
+
+      expect(state).to.equal("explicit-state");
+      expect(new URL(uri).searchParams.getAll("state")).to.deep.equal(["explicit-state"]);
+    });
   });
 
   describe("#fetchToken", () => {
