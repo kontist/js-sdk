@@ -133,5 +133,29 @@ describe("HttpRequest", () => {
       // assert
       expect(result).to.be.eql({ test: 123 });
     });
+    it("should reject paths that resolve to a different origin", async () => {
+      // arrange
+      const baseUrl = "http://localhost:3000";
+      const tm = {
+        token: { accessToken: "eyMockToken" },
+      } as TokenManager;
+      const request = new HttpRequest(baseUrl, tm);
+      const stubOnFetch = sandbox.stub(crossFetch, "default").resolves({
+        ok: true,
+        status: 204,
+      } as Response);
+
+      // act
+      let error;
+      try {
+        await request.fetch("//evil.example/api", HttpMethod.GET);
+      } catch (e) {
+        error = e;
+      }
+
+      // assert
+      expect(error).to.be.an.instanceOf(KontistSDKError);
+      sinon.assert.notCalled(stubOnFetch);
+    });
   });
 });

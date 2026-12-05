@@ -25,7 +25,13 @@ export class HttpRequest {
       throw new UserUnauthorizedError();
     }
 
-    const requestUrl = new URL(path, this.baseUrl).href;
+    const url = new URL(path, this.baseUrl);
+    if (url.origin !== new URL(this.baseUrl).origin) {
+      throw new KontistSDKError({
+        message: `Request URL origin does not match base URL: ${path}`,
+      });
+    }
+    const requestUrl = url.href;
     let response: Response;
 
     try {
