@@ -302,6 +302,27 @@ describe("Auth: TokenManager", () => {
         clientOAuth2TokenRefreshStub.restore();
       });
 
+      it("should reject with RenewTokenError when refresh throws synchronously", async () => {
+        const client = createClient({ clientSecret });
+        client.auth.tokenManager.setToken("access-token", "refresh-token");
+
+        const clientOAuth2TokenRefreshStub = sinon
+          .stub(ClientOAuth2.Token.prototype, "refresh")
+          .throws(new Error("transport failed"));
+
+        let error: any;
+        try {
+          await client.auth.tokenManager.refresh();
+        } catch (err) {
+          error = err;
+        }
+
+        expect(error).to.be.instanceOf(RenewTokenError);
+        expect(error.message).to.equal("transport failed");
+
+        clientOAuth2TokenRefreshStub.restore();
+      });
+
       it("should reject with RenewTokenError when refresh times out", async () => {
         const client = createClient({ clientSecret });
         client.auth.tokenManager.setToken("access-token", "refresh-token");

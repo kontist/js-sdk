@@ -173,21 +173,24 @@ export class TokenManager {
   private renewWithRefreshToken = async (
     timeout: number,
   ): Promise<ClientOAuth2.Token> => {
-    if (!this.token) {
+    const currentToken = this.token;
+    if (!currentToken) {
       throw new UserUnauthorizedError();
     }
 
-    const refreshPromise = this.token.refresh().then(
-      (token) => {
-        this._token = token;
-        return token;
-      },
-      (error) => {
+    const refreshPromise = (async () => {
+      let token;
+      try {
+        token = await currentToken.refresh();
+      } catch (error) {
         throw new RenewTokenError({
           message: (error as Error).message,
         });
-      },
-    );
+      }
+
+      this._token = token;
+      return token;
+    })();
 
     let timeoutId: TimeoutID | undefined;
     const timeoutPromise = new Promise<never>((_, reject) => {
