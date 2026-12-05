@@ -222,6 +222,25 @@ describe("Auth: DeviceBinding", () => {
       requestStub.restore();
     });
 
+    it("should return a rejected promise instead of throwing synchronously", async () => {
+      const client = createClient();
+
+      const results = await Promise.all([
+        client.auth.device.verifyDevice("..", {
+          challengeId: "id",
+          signature: "sig",
+        }).then(() => null, (e) => e),
+        client.auth.device.createDeviceChallenge("..").then(() => null, (e) => e),
+        client.auth.device
+          .verifyDeviceChallenge("id", "..", { signature: "sig" })
+          .then(() => null, (e) => e),
+      ]);
+
+      results.forEach((error) =>
+        expect(error).to.be.an.instanceOf(KontistSDKError),
+      );
+    });
+
     ["", ".", ".."].forEach((deviceId) => {
       it(`should reject deviceId ${JSON.stringify(deviceId)}`, async () => {
         const client = createClient();

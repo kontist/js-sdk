@@ -52,7 +52,7 @@ export class DeviceBinding {
   /**
    * Verify the device by providing signed OTP received via SMS
    */
-  public verifyDevice = (
+  public verifyDevice = async (
     deviceId: string,
     params: VerifyDeviceParams,
   ): Promise<void> => {
@@ -66,7 +66,7 @@ export class DeviceBinding {
   /**
    * Create a device challenge and return string to sign by private key
    */
-  public createDeviceChallenge = (
+  public createDeviceChallenge = async (
     deviceId: string,
   ): Promise<DeviceChallenge> => {
     return this.request.fetch(
